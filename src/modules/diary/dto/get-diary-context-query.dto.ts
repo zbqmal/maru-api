@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsDateString } from 'class-validator';
+import { Matches } from 'class-validator';
+import { DATE_ONLY_PATTERN } from '../../../lib/utils/local-date.utils';
 
 export class GetDiaryContextQueryDto {
   @ApiProperty({
@@ -8,6 +9,6 @@ export class GetDiaryContextQueryDto {
     type: String,
     format: 'date',
   })
-  @IsDateString()
+  @Matches(DATE_ONLY_PATTERN, { message: 'date must be in YYYY-MM-DD format' })
   date!: string;
 }

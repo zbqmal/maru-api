@@ -2,13 +2,14 @@ import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { QuestionType } from '@prisma/client';
 import {
-  IsDateString,
   IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
+import { DATE_ONLY_PATTERN } from '../../../lib/utils/local-date.utils';
 
 export class CreateAnswerDto {
   @ApiProperty({
@@ -17,7 +18,7 @@ export class CreateAnswerDto {
     type: String,
     format: 'date',
   })
-  @IsDateString()
+  @Matches(DATE_ONLY_PATTERN, { message: 'date must be in YYYY-MM-DD format' })
   date!: string;
 
   @ApiProperty({
