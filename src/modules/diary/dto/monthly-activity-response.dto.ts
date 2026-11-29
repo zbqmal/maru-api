@@ -1,3 +1,4 @@
+import { calculateMonthlyStreak } from '../monthly-streak.utils';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class MonthlyActivityResponseDto {
@@ -19,6 +20,15 @@ export class MonthlyActivityResponseDto {
     description: 'Dates on which every current group member recorded.',
   })
   allMembersRecordedDates!: string[];
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 3,
+    description:
+      'Consecutive days the current user recorded, ending today (or yesterday when today is not recorded yet) and never crossing into the previous month. Null unless `today` was provided and falls inside `month`.',
+  })
+  currentStreak!: number | null;
 }
 
 export interface MonthlyActivityRow {
@@ -30,14 +40,20 @@ export interface MonthlyActivityRow {
 export function toMonthlyActivityResponseDto(
   month: string,
   rows: MonthlyActivityRow[],
+  today: Date | null = null,
 ): MonthlyActivityResponseDto {
+  const recordedDates = rows
+    .filter((row) => row.currentUserRecorded)
+    .map((row) => row.date);
+
   return {
     month,
-    recordedDates: rows
-      .filter((row) => row.currentUserRecorded)
-      .map((row) => row.date),
+    recordedDates,
     allMembersRecordedDates: rows
       .filter((row) => row.allMembersRecorded)
       .map((row) => row.date),
+    currentStreak: today
+      ? calculateMonthlyStreak(month, recordedDates, today)
+      : null,
   };
 }

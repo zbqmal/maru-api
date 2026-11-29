@@ -1389,7 +1389,7 @@
     },
     "/groups/{groupId}/diary/activity": {
       "get": {
-        "description": "Returns the dates when the current user recorded and when every current group member recorded during the requested calendar month. Diary dates are local calendar dates stored by the group.",
+        "description": "Returns the dates when the current user recorded and when every current group member recorded during the requested calendar month. Diary dates are local calendar dates stored by the group. When `today` (the user's current local date) is provided, the response also includes the current monthly streak.",
         "operationId": "DiaryController_getMonthlyActivity",
         "parameters": [
           {
@@ -1409,6 +1409,17 @@
               "example": "2026-08",
               "type": "string"
             }
+          },
+          {
+            "name": "today",
+            "required": false,
+            "in": "query",
+            "description": "The user's current local date (YYYY-MM-DD). When provided and it falls inside `month`, the response includes the current monthly streak.",
+            "schema": {
+              "format": "date",
+              "example": "2026-08-26",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1423,7 +1434,7 @@
             }
           },
           "400": {
-            "description": "month must be a valid month in YYYY-MM format."
+            "description": "month must be a valid month in YYYY-MM format, and today (when provided) must be a current local date."
           },
           "401": {
             "description": "Authentication required."
@@ -2797,12 +2808,19 @@
               "type": "string",
               "format": "date"
             }
+          },
+          "currentStreak": {
+            "type": "number",
+            "nullable": true,
+            "example": 3,
+            "description": "Consecutive days the current user recorded, ending today (or yesterday when today is not recorded yet) and never crossing into the previous month. Null unless `today` was provided and falls inside `month`."
           }
         },
         "required": [
           "month",
           "recordedDates",
-          "allMembersRecordedDates"
+          "allMembersRecordedDates",
+          "currentStreak"
         ]
       },
       "CreateAnswerDto": {

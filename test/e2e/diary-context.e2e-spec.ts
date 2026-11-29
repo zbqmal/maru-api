@@ -820,7 +820,44 @@ describe('DiaryController (e2e)', () => {
       month: '2026-08',
       recordedDates: ['2026-08-01', '2026-08-02'],
       allMembersRecordedDates: ['2026-08-01'],
+      currentStreak: null,
     });
+  });
+
+  it('returns the current monthly streak when today is provided', async () => {
+    const leader = await registerAndLogin('activity-streak@example.com');
+    const groupId = await createGroupAsLeader(leader.sessionCookie);
+    const today = new Date().toISOString().split('T')[0];
+
+    await prismaService.diaryEntry.create({
+      data: {
+        groupId,
+        userId: leader.userId,
+        diaryDate: new Date(`${today}T00:00:00.000Z`),
+      },
+    });
+
+    const response = await request(
+      app.getHttpServer() as Parameters<typeof request>[0],
+    )
+      .get(`/groups/${groupId}/diary/activity`)
+      .query({ month: today.slice(0, 7), today })
+      .set('Cookie', leader.sessionCookie);
+    const invalidToday = await request(
+      app.getHttpServer() as Parameters<typeof request>[0],
+    )
+      .get(`/groups/${groupId}/diary/activity`)
+      .query({ month: today.slice(0, 7), today: '2000-01-01' })
+      .set('Cookie', leader.sessionCookie);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      month: today.slice(0, 7),
+      recordedDates: [today],
+      allMembersRecordedDates: [today],
+      currentStreak: 1,
+    });
+    expect(invalidToday.status).toBe(400);
   });
 
   it('requires a valid month and group membership for monthly activity', async () => {

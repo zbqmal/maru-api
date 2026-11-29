@@ -1115,6 +1115,8 @@ describe('DiaryEntryService', () => {
           storageKey: 'diary-entries/missing-entry/photos/photo.jpg',
           mimeType: 'image/jpeg',
           sizeBytes: 1024,
+          width: 800,
+          height: 600,
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(tx.photo.create).not.toHaveBeenCalled();
@@ -1140,6 +1142,8 @@ describe('DiaryEntryService', () => {
           storageKey: 'diary-entries/entry-1/photos/photo.jpg',
           mimeType: 'image/jpeg',
           sizeBytes: 1024,
+          width: 800,
+          height: 600,
         }),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(tx.photo.create).not.toHaveBeenCalled();
