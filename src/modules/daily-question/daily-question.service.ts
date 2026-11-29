@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { DailyQuestion } from '@prisma/client';
+import {
+  addDays,
+  formatDateOnly,
+  toUtcDateOnly,
+} from '../../lib/utils/local-date.utils';
 import { PrismaService } from '../database/prisma.service';
 import { OpenAiService } from './openai.service';
 
@@ -21,6 +26,16 @@ const MAX_QUESTION_LENGTH = 100;
 const GENERATION_RETRIES = 3;
 const RETRY_DELAY_MS = 2000;
 
+/**
+ * How many days beyond the current UTC date the scheduled job pre-generates.
+ *
+ * Users look up the question for their own local date, and local dates run
+ * up to UTC+14, so tomorrow's (UTC) question must already exist when the UTC
+ * day starts. The day after tomorrow is generated as well, so a failed
+ * OpenAI call still leaves a full day of slack before anyone needs it.
+ */
+export const PREGENERATION_DAYS_AHEAD = 2;
+
 @Injectable()
 export class DailyQuestionService {
   private readonly logger = new Logger(DailyQuestionService.name);
@@ -36,22 +51,28 @@ export class DailyQuestionService {
     });
   }
 
+  /** Today's question by UTC date. Prefer `findByDate` with the user's local date. */
   async findTodaysQuestion(): Promise<DailyQuestion | null> {
-    return this.findByDate(this.getTodayUtc());
+    return this.findByDate(toUtcDateOnly(new Date()));
+  }
+
+  async generateAndStoreTodaysQuestion(): Promise<DailyQuestion> {
+    return this.generateAndStoreQuestionForDate(toUtcDateOnly(new Date()));
   }
 
   /**
-   * Idempotently generate and store today's question.
+   * Idempotently generate and store the question for the given date.
    * Returns the existing question if already generated, or the newly
    * created one.  Retries on transient OpenAI failures.
    */
-  async generateAndStoreTodaysQuestion(): Promise<DailyQuestion> {
-    const today = this.getTodayUtc();
+  async generateAndStoreQuestionForDate(date: Date): Promise<DailyQuestion> {
+    const questionDate = toUtcDateOnly(date);
+    const label = formatDateOnly(questionDate);
 
-    const existing = await this.findByDate(today);
+    const existing = await this.findByDate(questionDate);
     if (existing) {
       this.logger.debug(
-        `Daily question for ${today.toISOString().split('T')[0]} already exists – skipping generation.`,
+        `Daily question for ${label} already exists – skipping generation.`,
       );
       return existing;
     }
@@ -69,12 +90,10 @@ export class DailyQuestionService {
       const question = await this.prismaService.dailyQuestion.create({
         data: {
           question: questionText,
-          questionDate: today,
+          questionDate,
         },
       });
-      this.logger.log(
-        `Daily question for ${today.toISOString().split('T')[0]} created: "${questionText}"`,
-      );
+      this.logger.log(`Daily question for ${label} created: "${questionText}"`);
       return question;
     } catch (err: unknown) {
       // Another instance may have inserted concurrently; re-fetch on unique violation.
@@ -86,13 +105,40 @@ export class DailyQuestionService {
 
       if (isUniqueViolation) {
         this.logger.warn(
-          "Concurrent insertion detected for today's daily question – fetching existing record.",
+          `Concurrent insertion detected for the ${label} daily question – fetching existing record.`,
         );
-        const concurrent = await this.findByDate(today);
+        const concurrent = await this.findByDate(questionDate);
         if (concurrent) return concurrent;
       }
       throw err;
     }
+  }
+
+  /**
+   * Ensures questions exist for today (UTC) and the next
+   * `PREGENERATION_DAYS_AHEAD` days. Each date is handled independently, so
+   * one failure does not prevent the others from being generated.
+   * Returns the dates (YYYY-MM-DD) that could not be generated.
+   */
+  async ensureUpcomingQuestions(now: Date = new Date()): Promise<string[]> {
+    const today = toUtcDateOnly(now);
+    const failedDates: string[] = [];
+
+    for (let offset = 0; offset <= PREGENERATION_DAYS_AHEAD; offset++) {
+      const date = addDays(today, offset);
+
+      try {
+        await this.generateAndStoreQuestionForDate(date);
+      } catch (err: unknown) {
+        failedDates.push(formatDateOnly(date));
+        this.logger.error(
+          `Failed to generate the daily question for ${formatDateOnly(date)}.`,
+          err instanceof Error ? err.stack : String(err),
+        );
+      }
+    }
+
+    return failedDates;
   }
 
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT, {
@@ -100,13 +146,19 @@ export class DailyQuestionService {
     timeZone: 'UTC',
   })
   async scheduledGeneration(): Promise<void> {
-    this.logger.log('Scheduled daily question generation starting...');
+    this.logger.log('Scheduled daily question pre-generation starting...');
 
     try {
-      await this.generateAndStoreTodaysQuestion();
+      const failedDates = await this.ensureUpcomingQuestions();
+
+      if (failedDates.length > 0) {
+        this.logger.error(
+          `Scheduled daily question pre-generation finished with failures: ${failedDates.join(', ')}`,
+        );
+      }
     } catch (err: unknown) {
       this.logger.error(
-        'Failed to generate daily question during scheduled run.',
+        'Failed to pre-generate daily questions during scheduled run.',
         err instanceof Error ? err.stack : String(err),
       );
     }
@@ -155,13 +207,6 @@ export class DailyQuestionService {
         `Generated question does not end with a question mark: "${text}"`,
       );
     }
-  }
-
-  private getTodayUtc(): Date {
-    const now = new Date();
-    return new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-    );
   }
 
   private sleep(ms: number): Promise<void> {

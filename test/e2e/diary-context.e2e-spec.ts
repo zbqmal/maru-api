@@ -14,7 +14,11 @@ describe('DiaryController (e2e)', () => {
   let prismaService: PrismaService;
   const createDiaryPhotoViewUrl = jest.fn();
 
-  const TEST_DATE = '2026-08-26';
+  // Writes are only accepted for current local dates, so tests use today (UTC).
+  const TEST_DATE = new Date().toISOString().split('T')[0];
+  const OTHER_DATE = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .split('T')[0];
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -276,7 +280,7 @@ describe('DiaryController (e2e)', () => {
     const leader = await registerAndLogin('diary-date-isolation@example.com');
     const groupId = await createGroupAsLeader(leader.sessionCookie);
 
-    const otherDate = new Date('2026-08-25T00:00:00.000Z');
+    const otherDate = new Date(`${OTHER_DATE}T00:00:00.000Z`);
     const otherEntry = await prismaService.diaryEntry.create({
       data: { groupId, userId: leader.userId, diaryDate: otherDate },
     });
@@ -324,6 +328,63 @@ describe('DiaryController (e2e)', () => {
       .get(`/groups/${groupId}/diary/context`)
       .query({ date: 'not-a-date' })
       .set('Cookie', leader.sessionCookie);
+
+    expect(response.status).toBe(400);
+  });
+
+  it('returns 400 when date is later than any current local date (beyond UTC+14)', async () => {
+    const leader = await registerAndLogin('diary-future-date@example.com');
+    const groupId = await createGroupAsLeader(leader.sessionCookie);
+    const farFuture = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0];
+
+    for (const path of ['context', 'feed']) {
+      const response = await request(
+        app.getHttpServer() as Parameters<typeof request>[0],
+      )
+        .get(`/groups/${groupId}/diary/${path}`)
+        .query({ date: farFuture })
+        .set('Cookie', leader.sessionCookie);
+
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('allows reading past dates', async () => {
+    const leader = await registerAndLogin('diary-past-read@example.com');
+    const groupId = await createGroupAsLeader(leader.sessionCookie);
+
+    const response = await request(
+      app.getHttpServer() as Parameters<typeof request>[0],
+    )
+      .get(`/groups/${groupId}/diary/context`)
+      .query({ date: OTHER_DATE })
+      .set('Cookie', leader.sessionCookie);
+
+    expect(response.status).toBe(200);
+  });
+
+  it('returns 400 when creating an answer for a date that is not a current local date', async () => {
+    const leader = await registerAndLogin('diary-past-write@example.com');
+    const groupId = await createGroupAsLeader(leader.sessionCookie);
+    const questionId = await createQuestionAsLeader(
+      groupId,
+      leader.sessionCookie,
+      'How was your day?',
+    );
+
+    const response = await request(
+      app.getHttpServer() as Parameters<typeof request>[0],
+    )
+      .post(`/groups/${groupId}/diary/answers`)
+      .set('Cookie', leader.sessionCookie)
+      .send({
+        date: OTHER_DATE,
+        questionType: 'CUSTOM',
+        groupQuestionId: questionId,
+        body: 'Backdated answer',
+      });
 
     expect(response.status).toBe(400);
   });
@@ -688,16 +749,23 @@ describe('DiaryController (e2e)', () => {
       'How was your day?',
     );
 
-    // Write for a different date
-    await request(app.getHttpServer() as Parameters<typeof request>[0])
-      .post(`/groups/${groupId}/diary/answers`)
-      .set('Cookie', leader.sessionCookie)
-      .send({
-        date: '2026-08-25',
+    // Entry for a different (past) date
+    const otherEntry = await prismaService.diaryEntry.create({
+      data: {
+        groupId,
+        userId: leader.userId,
+        diaryDate: new Date(`${OTHER_DATE}T00:00:00.000Z`),
+      },
+    });
+    await prismaService.answer.create({
+      data: {
+        diaryEntryId: otherEntry.id,
         questionType: 'CUSTOM',
         groupQuestionId: questionId,
-        body: 'Yesterday answer',
-      });
+        questionSnapshot: 'How was your day?',
+        body: 'Earlier answer',
+      },
+    });
 
     const response = await request(
       app.getHttpServer() as Parameters<typeof request>[0],

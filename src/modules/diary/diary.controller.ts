@@ -25,6 +25,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { User } from '@prisma/client';
+import { parseLocalDateOrThrow } from '../../lib/utils/local-date.utils';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { SessionAuthGuard } from '../auth/guards/session-auth.guard';
 import { GroupMemberGuard } from '../group/guards/group-member.guard';
@@ -104,7 +105,8 @@ export class DiaryController {
     type: DiaryContextResponseDto,
   })
   @ApiBadRequestResponse({
-    description: 'date must be a valid ISO 8601 date string (YYYY-MM-DD).',
+    description:
+      'date must be a valid YYYY-MM-DD date and must not be later than the latest current local date (UTC+14).',
   })
   @ApiForbiddenResponse({ description: 'Group membership required.' })
   @UseGuards(GroupMemberGuard)
@@ -114,7 +116,7 @@ export class DiaryController {
     @Param('groupId') groupId: string,
     @Query() query: GetDiaryContextQueryDto,
   ): Promise<DiaryContextResponseDto> {
-    const diaryDate = new Date(`${query.date}T00:00:00.000Z`);
+    const diaryDate = parseLocalDateOrThrow(query.date, { allowPast: true });
 
     const context = await this.diaryEntryService.getTodaysDiaryContext(
       groupId,
@@ -144,7 +146,8 @@ export class DiaryController {
     type: GroupDailyFeedResponseDto,
   })
   @ApiBadRequestResponse({
-    description: 'date must be a valid ISO 8601 date string (YYYY-MM-DD).',
+    description:
+      'date must be a valid YYYY-MM-DD date and must not be later than the latest current local date (UTC+14).',
   })
   @ApiForbiddenResponse({ description: 'Group membership required.' })
   @UseGuards(GroupMemberGuard)
@@ -153,7 +156,7 @@ export class DiaryController {
     @Param('groupId') groupId: string,
     @Query() query: GetDiaryContextQueryDto,
   ): Promise<GroupDailyFeedResponseDto> {
-    const diaryDate = new Date(`${query.date}T00:00:00.000Z`);
+    const diaryDate = parseLocalDateOrThrow(query.date, { allowPast: true });
 
     const memberships = await this.diaryEntryService.getGroupDailyFeed(
       groupId,
@@ -210,7 +213,7 @@ export class DiaryController {
   })
   @ApiBadRequestResponse({
     description:
-      'Request payload is invalid or an unsupported question type was provided.',
+      "Request payload is invalid, an unsupported question type was provided, or date is not currently 'today' anywhere between UTC-12 and UTC+14.",
   })
   @ApiForbiddenResponse({ description: 'Group membership required.' })
   @ApiNotFoundResponse({
@@ -223,7 +226,7 @@ export class DiaryController {
     @Param('groupId') groupId: string,
     @Body() dto: CreateAnswerDto,
   ): Promise<AnswerResponseDto> {
-    const diaryDate = new Date(`${dto.date}T00:00:00.000Z`);
+    const diaryDate = parseLocalDateOrThrow(dto.date);
     const answer = await this.diaryEntryService.createAnswerForUser({
       groupId,
       userId: user.id,

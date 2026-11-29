@@ -11,6 +11,7 @@ import { EmailService } from '../../src/modules/email/email.service';
 
 const MOCK_QUESTION = '오늘 가장 감사한 일은 무엇인가요?';
 const TEST_DATE = new Date().toISOString().split('T')[0];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe('DailyQuestionController (e2e)', () => {
   let app: INestApplication;
@@ -113,6 +114,7 @@ describe('DailyQuestionController (e2e)', () => {
         app.getHttpServer() as Parameters<typeof request>[0],
       )
         .get('/daily-question/today')
+        .query({ date: TEST_DATE })
         .set('Cookie', sessionCookie);
 
       expect(response.status).toBe(404);
@@ -126,6 +128,7 @@ describe('DailyQuestionController (e2e)', () => {
         app.getHttpServer() as Parameters<typeof request>[0],
       )
         .get('/daily-question/today')
+        .query({ date: TEST_DATE })
         .set('Cookie', sessionCookie);
 
       expect(response.status).toBe(200);
@@ -135,6 +138,64 @@ describe('DailyQuestionController (e2e)', () => {
         questionDate: TEST_DATE,
         createdAt: expect.any(String) as string,
       });
+    });
+    it('returns 400 when date is missing', async () => {
+      const { sessionCookie } = await registerAndLogin(
+        'dq-no-date@example.com',
+      );
+
+      const response = await request(
+        app.getHttpServer() as Parameters<typeof request>[0],
+      )
+        .get('/daily-question/today')
+        .set('Cookie', sessionCookie);
+
+      expect(response.status).toBe(400);
+    });
+
+    it('returns 400 when date is not a current local date anywhere (UTC-12..UTC+14)', async () => {
+      const { sessionCookie } = await registerAndLogin(
+        'dq-bad-date@example.com',
+      );
+
+      for (const offsetDays of [-3, 3]) {
+        const date = new Date(Date.now() + offsetDays * DAY_MS)
+          .toISOString()
+          .split('T')[0];
+
+        const response = await request(
+          app.getHttpServer() as Parameters<typeof request>[0],
+        )
+          .get('/daily-question/today')
+          .query({ date })
+          .set('Cookie', sessionCookie);
+
+        expect(response.status).toBe(400);
+      }
+    });
+
+    it('serves a pre-generated question to a timezone that is already on the next UTC day', async () => {
+      // Simulate the scheduled job: questions for today and the next two days.
+      await dailyQuestionService.ensureUpcomingQuestions();
+      const { sessionCookie } = await registerAndLogin('dq-ahead@example.com');
+
+      // At any moment there is a local date between today (UTC) and the
+      // latest local date (UTC+14); both must resolve.
+      const latestLocalDate = new Date(Date.now() + 14 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
+
+      for (const date of new Set([TEST_DATE, latestLocalDate])) {
+        const response = await request(
+          app.getHttpServer() as Parameters<typeof request>[0],
+        )
+          .get('/daily-question/today')
+          .query({ date })
+          .set('Cookie', sessionCookie);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toMatchObject({ questionDate: date });
+      }
     });
   });
 
@@ -166,6 +227,43 @@ describe('DailyQuestionController (e2e)', () => {
         questionDate: TEST_DATE,
       });
       expect(mockOpenAiService.chat).toHaveBeenCalledTimes(1);
+    });
+
+    it('generates the question for a future pre-generation date when date is given', async () => {
+      const { sessionCookie } = await registerAndLogin(
+        'dq-gen-date@example.com',
+      );
+      const dayAfterTomorrow = new Date(Date.now() + 2 * DAY_MS)
+        .toISOString()
+        .split('T')[0];
+
+      const response = await request(
+        app.getHttpServer() as Parameters<typeof request>[0],
+      )
+        .post('/daily-question/generate')
+        .query({ date: dayAfterTomorrow })
+        .set('Cookie', sessionCookie);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ questionDate: dayAfterTomorrow });
+    });
+
+    it('returns 400 when date is beyond the pre-generation window', async () => {
+      const { sessionCookie } = await registerAndLogin(
+        'dq-gen-far@example.com',
+      );
+      const farFuture = new Date(Date.now() + 5 * DAY_MS)
+        .toISOString()
+        .split('T')[0];
+
+      const response = await request(
+        app.getHttpServer() as Parameters<typeof request>[0],
+      )
+        .post('/daily-question/generate')
+        .query({ date: farFuture })
+        .set('Cookie', sessionCookie);
+
+      expect(response.status).toBe(400);
     });
 
     it('is idempotent — second call returns the same question without calling OpenAI again', async () => {

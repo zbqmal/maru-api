@@ -219,6 +219,100 @@ describe('DailyQuestionService', () => {
   });
 
   // ──────────────────────────────────────────────
+  // generateAndStoreQuestionForDate
+  // ──────────────────────────────────────────────
+
+  describe('generateAndStoreQuestionForDate', () => {
+    it('stores the question under the requested date (normalised to UTC midnight)', async () => {
+      const prisma = makePrismaService();
+      prisma.dailyQuestion.findUnique.mockResolvedValue(null);
+      prisma.dailyQuestion.create.mockImplementation(
+        ({ data }: { data: { question: string; questionDate: Date } }) =>
+          Promise.resolve({ id: 'dq-new', createdAt: new Date(), ...data }),
+      );
+
+      const svc = makeService(prisma, makeOpenAiService());
+      const result = await svc.generateAndStoreQuestionForDate(
+        new Date('2026-11-30T15:30:00.000Z'),
+      );
+
+      expect(result.questionDate.toISOString()).toBe(
+        '2026-11-30T00:00:00.000Z',
+      );
+      expect(prisma.dailyQuestion.findUnique).toHaveBeenCalledWith({
+        where: { questionDate: new Date('2026-11-30T00:00:00.000Z') },
+      });
+    });
+  });
+
+  // ──────────────────────────────────────────────
+  // ensureUpcomingQuestions
+  // ──────────────────────────────────────────────
+
+  describe('ensureUpcomingQuestions', () => {
+    const now = new Date('2026-11-29T00:00:00.000Z');
+
+    it('generates today, tomorrow and the day after (UTC)', async () => {
+      const prisma = makePrismaService();
+      prisma.dailyQuestion.findUnique.mockResolvedValue(null);
+      prisma.dailyQuestion.create.mockImplementation(
+        ({ data }: { data: { question: string; questionDate: Date } }) =>
+          Promise.resolve({ id: 'dq', createdAt: new Date(), ...data }),
+      );
+
+      const svc = makeService(prisma, makeOpenAiService());
+      const failed = await svc.ensureUpcomingQuestions(now);
+
+      expect(failed).toEqual([]);
+      const createdDates = prisma.dailyQuestion.create.mock.calls.map(
+        ([arg]: [{ data: { questionDate: Date } }]) =>
+          arg.data.questionDate.toISOString().split('T')[0],
+      );
+      expect(createdDates).toEqual(['2026-11-29', '2026-11-30', '2026-12-01']);
+    });
+
+    it('skips dates that already have a question', async () => {
+      const prisma = makePrismaService();
+      prisma.dailyQuestion.findUnique.mockImplementation(
+        ({ where }: { where: { questionDate: Date } }) =>
+          Promise.resolve(
+            where.questionDate.toISOString().startsWith('2026-12-01')
+              ? null
+              : { id: 'existing', questionDate: where.questionDate },
+          ),
+      );
+      prisma.dailyQuestion.create.mockImplementation(
+        ({ data }: { data: { question: string; questionDate: Date } }) =>
+          Promise.resolve({ id: 'dq', createdAt: new Date(), ...data }),
+      );
+      const openAi = makeOpenAiService();
+
+      const svc = makeService(prisma, openAi);
+      await svc.ensureUpcomingQuestions(now);
+
+      expect(openAi.chat).toHaveBeenCalledTimes(1);
+      expect(prisma.dailyQuestion.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps going when one date fails and reports the failed dates', async () => {
+      const prisma = makePrismaService();
+      prisma.dailyQuestion.findUnique.mockResolvedValue(null);
+      prisma.dailyQuestion.create
+        .mockRejectedValueOnce(new Error('db down'))
+        .mockImplementation(
+          ({ data }: { data: { question: string; questionDate: Date } }) =>
+            Promise.resolve({ id: 'dq', createdAt: new Date(), ...data }),
+        );
+
+      const svc = makeService(prisma, makeOpenAiService());
+      const failed = await svc.ensureUpcomingQuestions(now);
+
+      expect(failed).toEqual(['2026-11-29']);
+      expect(prisma.dailyQuestion.create).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  // ──────────────────────────────────────────────
   // scheduledGeneration
   // ──────────────────────────────────────────────
 

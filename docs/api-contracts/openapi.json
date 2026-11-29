@@ -1310,7 +1310,7 @@
             }
           },
           "400": {
-            "description": "date must be a valid ISO 8601 date string (YYYY-MM-DD)."
+            "description": "date must be a valid YYYY-MM-DD date and must not be later than the latest current local date (UTC+14)."
           },
           "401": {
             "description": "Authentication required."
@@ -1367,7 +1367,7 @@
             }
           },
           "400": {
-            "description": "date must be a valid ISO 8601 date string (YYYY-MM-DD)."
+            "description": "date must be a valid YYYY-MM-DD date and must not be later than the latest current local date (UTC+14)."
           },
           "401": {
             "description": "Authentication required."
@@ -1479,7 +1479,7 @@
             }
           },
           "400": {
-            "description": "Request payload is invalid or an unsupported question type was provided."
+            "description": "Request payload is invalid, an unsupported question type was provided, or date is not currently 'today' anywhere between UTC-12 and UTC+14."
           },
           "401": {
             "description": "Authentication required."
@@ -1758,12 +1758,24 @@
     },
     "/daily-question/today": {
       "get": {
-        "description": "Returns the AI-generated global question for today (UTC date). Returns 404 if today's question has not been generated yet.",
+        "description": "Returns the AI-generated global question for the given `date`, which must be the caller's **local date** (YYYY-MM-DD). Questions are pre-generated ahead of time, so every timezone from UTC-12 to UTC+14 finds its question as soon as its local day starts. Returns 404 if the question for that date has not been generated yet.",
         "operationId": "DailyQuestionController_getTodaysQuestion",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "date",
+            "required": true,
+            "in": "query",
+            "description": "The caller's local date (YYYY-MM-DD). Must currently be 'today' somewhere between UTC-12 and UTC+14.",
+            "schema": {
+              "format": "date",
+              "example": "2026-08-26",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Today's daily question.",
+            "description": "The daily question for the caller's local date.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1772,11 +1784,14 @@
               }
             }
           },
+          "400": {
+            "description": "date is missing, malformed, or is not currently 'today' anywhere between UTC-12 and UTC+14."
+          },
           "401": {
             "description": "Authentication required."
           },
           "404": {
-            "description": "Today's question has not been generated yet."
+            "description": "The question for that date has not been generated yet."
           }
         },
         "security": [
@@ -1784,7 +1799,7 @@
             "session": []
           }
         ],
-        "summary": "Get today's global daily question",
+        "summary": "Get the global daily question for the caller's local date",
         "tags": [
           "Daily Question"
         ]
@@ -1792,12 +1807,24 @@
     },
     "/daily-question/generate": {
       "post": {
-        "description": "Manually triggers generation of today's question. Idempotent – returns the existing question if already generated.",
+        "description": "Manually triggers generation of the question for `date` (defaults to today in UTC). Accepts current local dates up to the last day the scheduled job pre-generates. Idempotent – returns the existing question if already generated.",
         "operationId": "DailyQuestionController_triggerGeneration",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "Date (YYYY-MM-DD) to generate the question for. Defaults to today (UTC). Accepts any current local date up to the last pre-generated day.",
+            "schema": {
+              "format": "date",
+              "example": "2026-08-27",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Today's daily question (newly generated or existing).",
+            "description": "The daily question (newly generated or existing).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1805,6 +1832,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "date is malformed or outside the accepted range."
           },
           "401": {
             "description": "Authentication required."
@@ -1815,7 +1845,7 @@
             "session": []
           }
         ],
-        "summary": "Trigger generation of today's daily question (admin/dev use)",
+        "summary": "Trigger generation of a daily question (admin/dev use)",
         "tags": [
           "Daily Question"
         ]
