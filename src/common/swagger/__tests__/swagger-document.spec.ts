@@ -56,6 +56,11 @@ describe('createSwaggerDocument', () => {
     expect(document.info.description).toBe('MARU backend API documentation');
     expect(document.info.version).toBe('1.0.0');
     expect(document.components?.securitySchemes).toEqual({
+      'admin-token': {
+        in: 'header',
+        name: 'X-Admin-Token',
+        type: 'apiKey',
+      },
       session: {
         in: 'cookie',
         name: 'maru_session',

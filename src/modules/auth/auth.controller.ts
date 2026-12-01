@@ -11,6 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import {
   ApiCookieAuth,
+  ApiTooManyRequestsResponse,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -31,11 +32,14 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SessionAuthGuard } from './guards/session-auth.guard';
 import { AuthService } from './auth.service';
 import { getCookieValue } from './utils/cookie.util';
+import { getSessionCookieOptions } from './utils/session-cookie-options';
 import type { AuthenticatedRequest } from './types/authenticated-request.interface';
 import { PasswordResetService } from './services/password-reset.service';
 import { SESSION_COOKIE_NAME } from '../../lib/constants/auth.constants';
+import { RATE_LIMITS, RateLimit } from '../../common/rate-limit/rate-limit';
 
 @ApiTags('Auth')
+@ApiTooManyRequestsResponse({ description: 'Rate limit exceeded.' })
 @Controller()
 export class AuthController {
   constructor(
@@ -49,6 +53,7 @@ export class AuthController {
     description: 'Registered user',
     type: AuthUserResponseDto,
   })
+  @RateLimit(RATE_LIMITS.register)
   @Post('register')
   async register(
     @Body() input: RegisterDto,
@@ -65,6 +70,7 @@ export class AuthController {
     type: AuthUserResponseDto,
   })
   @HttpCode(200)
+  @RateLimit(RATE_LIMITS.login)
   @Post('login')
   async login(
     @Body() input: LoginDto,
@@ -109,6 +115,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Request a password reset email' })
   @ApiNoContentResponse({ description: 'Reset email sent if account exists' })
   @HttpCode(204)
+  @RateLimit(RATE_LIMITS.forgotPassword)
   @Post('forgot-password')
   async forgotPassword(@Body() input: ForgotPasswordDto): Promise<void> {
     await this.passwordResetService.requestPasswordReset(input.email);
@@ -117,6 +124,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Reset password using a valid reset token' })
   @ApiNoContentResponse({ description: 'Password reset successfully' })
   @HttpCode(204)
+  @RateLimit(RATE_LIMITS.resetPassword)
   @Post('reset-password')
   async resetPassword(@Body() input: ResetPasswordDto): Promise<void> {
     await this.passwordResetService.resetPassword(
@@ -126,12 +134,7 @@ export class AuthController {
   }
 
   private clearSessionCookie(response: Response): void {
-    response.clearCookie(SESSION_COOKIE_NAME, {
-      httpOnly: true,
-      path: '/',
-      sameSite: 'lax',
-      secure: this.configService.getOrThrow('NODE_ENV') === 'production',
-    });
+    response.clearCookie(SESSION_COOKIE_NAME, this.getCookieOptions());
   }
 
   private setSessionCookie(
@@ -140,11 +143,15 @@ export class AuthController {
     expiresAt: Date,
   ): void {
     response.cookie(SESSION_COOKIE_NAME, token, {
+      ...this.getCookieOptions(),
       expires: expiresAt,
-      httpOnly: true,
-      path: '/',
-      sameSite: 'lax',
-      secure: this.configService.getOrThrow('NODE_ENV') === 'production',
+    });
+  }
+
+  private getCookieOptions() {
+    return getSessionCookieOptions({
+      NODE_ENV: this.configService.getOrThrow('NODE_ENV'),
+      COOKIE_DOMAIN: this.configService.get('COOKIE_DOMAIN', { infer: true }),
     });
   }
 }

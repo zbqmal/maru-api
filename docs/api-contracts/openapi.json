@@ -921,6 +921,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limit exceeded."
           }
         },
         "summary": "Register a new account",
@@ -953,6 +956,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limit exceeded."
           }
         },
         "summary": "Log in with email and password",
@@ -968,6 +974,9 @@
         "responses": {
           "204": {
             "description": "Session revoked"
+          },
+          "429": {
+            "description": "Rate limit exceeded."
           }
         },
         "security": [
@@ -995,6 +1004,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limit exceeded."
           }
         },
         "security": [
@@ -1025,6 +1037,9 @@
         "responses": {
           "204": {
             "description": "Reset email sent if account exists"
+          },
+          "429": {
+            "description": "Rate limit exceeded."
           }
         },
         "summary": "Request a password reset email",
@@ -1050,6 +1065,9 @@
         "responses": {
           "204": {
             "description": "Password reset successfully"
+          },
+          "429": {
+            "description": "Rate limit exceeded."
           }
         },
         "summary": "Reset password using a valid reset token",
@@ -1818,7 +1836,7 @@
     },
     "/daily-question/generate": {
       "post": {
-        "description": "Manually triggers generation of the question for `date` (defaults to today in UTC). Accepts current local dates up to the last day the scheduled job pre-generates. Idempotent – returns the existing question if already generated.",
+        "description": "Manually triggers generation of the question for `date` (defaults to today in UTC). Requires the `X-Admin-Token` header to match the server's `ADMIN_API_TOKEN`; the endpoint is disabled when that variable is unset. Accepts current local dates up to the last day the scheduled job pre-generates. Idempotent – returns the existing question if already generated.",
         "operationId": "DailyQuestionController_triggerGeneration",
         "parameters": [
           {
@@ -1847,16 +1865,16 @@
           "400": {
             "description": "date is malformed or outside the accepted range."
           },
-          "401": {
-            "description": "Authentication required."
+          "403": {
+            "description": "ADMIN_API_TOKEN is not configured, or the X-Admin-Token header is missing or wrong."
           }
         },
         "security": [
           {
-            "session": []
+            "admin-token": []
           }
         ],
-        "summary": "Trigger generation of a daily question (admin/dev use)",
+        "summary": "Trigger generation of a daily question (operator only)",
         "tags": [
           "Daily Question"
         ]
@@ -1877,6 +1895,11 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "maru_session"
+      },
+      "admin-token": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Admin-Token"
       }
     },
     "schemas": {

@@ -1,3 +1,4 @@
+import { RateLimitModule } from '../../common/rate-limit/rate-limit.module';
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../database/database.module';
 import { EmailModule } from '../email/email.module';
@@ -12,7 +13,7 @@ import { PasswordHashingService } from './services/password-hashing.service';
 import { SessionTokenCleanupService } from './services/session-token-cleanup.service';
 
 @Module({
-  imports: [DatabaseModule, EmailModule, UserModule],
+  imports: [DatabaseModule, EmailModule, UserModule, RateLimitModule],
   controllers: [AuthController],
   providers: [
     AuthService,
