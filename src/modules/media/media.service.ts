@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
@@ -30,8 +31,13 @@ export interface PresignedUpload {
   storageKey: string;
 }
 
+/** S3 DeleteObjects accepts at most 1000 keys per request. */
+const deleteObjectsBatchSize = 1000;
+
 @Injectable()
 export class MediaService {
+  private readonly logger = new Logger(MediaService.name);
+
   constructor(private readonly s3Service: S3Service) {}
 
   validateImageUpload({
@@ -90,6 +96,45 @@ export class MediaService {
         Key: storageKey,
       }),
     );
+  }
+
+  /**
+   * Best-effort bulk delete used after the owning database rows are gone.
+   *
+   * Failures are logged instead of thrown: by the time this runs the data is
+   * already unreachable through the API, so an S3 hiccup must not turn a
+   * successful deletion into an error response. Leftover objects can be
+   * found later by their key in the logs.
+   */
+  async deleteObjects(storageKeys: readonly string[]): Promise<void> {
+    const keys = [...new Set(storageKeys.filter((key) => key.length > 0))];
+
+    for (let start = 0; start < keys.length; start += deleteObjectsBatchSize) {
+      const batch = keys.slice(start, start + deleteObjectsBatchSize);
+
+      try {
+        const result = await this.s3Service.client.send(
+          new DeleteObjectsCommand({
+            Bucket: this.s3Service.bucket,
+            Delete: {
+              Objects: batch.map((Key) => ({ Key })),
+              Quiet: true,
+            },
+          }),
+        );
+
+        for (const error of result.Errors ?? []) {
+          this.logger.warn(
+            `Failed to delete S3 object ${error.Key ?? '(unknown)'}: ${error.Code ?? ''} ${error.Message ?? ''}`.trim(),
+          );
+        }
+      } catch (error) {
+        this.logger.error(
+          `Failed to delete ${batch.length} S3 object(s): ${batch.join(', ')}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
   }
 
   async createDiaryPhotoViewUrl(storageKey: string): Promise<string> {

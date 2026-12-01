@@ -6,8 +6,11 @@ import {
   HttpCode,
   Patch,
   Post,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Response } from 'express';
 import {
   ApiCookieAuth,
   ApiCreatedResponse,
@@ -15,6 +18,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { User } from '@prisma/client';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -29,13 +33,23 @@ import { RequestProfileImageUploadDto } from './dto/request-profile-image-upload
 import { UpdateProfileImageDto } from './dto/update-profile-image.dto';
 import { PresignedUploadResponseDto } from '../diary/dto/presigned-upload-response.dto';
 import { ProfileService } from './profile.service';
+import { DeleteAccountDto } from './dto/delete-account.dto';
+import { AccountDeletionService } from './account-deletion.service';
+import { EnvironmentVariables } from '../../common/config/environment.variables';
+import { getSessionCookieOptions } from '../auth/utils/session-cookie-options';
+import { SESSION_COOKIE_NAME } from '../../lib/constants/auth.constants';
+import { RATE_LIMITS, RateLimit } from '../../common/rate-limit/rate-limit';
 
 @ApiTags('Profile')
 @ApiCookieAuth('session')
 @UseGuards(SessionAuthGuard)
 @Controller('profile')
 export class ProfileController {
-  constructor(private readonly profileService: ProfileService) {}
+  constructor(
+    private readonly profileService: ProfileService,
+    private readonly accountDeletionService: AccountDeletionService,
+    private readonly configService: ConfigService<EnvironmentVariables, true>,
+  ) {}
 
   @ApiOperation({ summary: 'Get own profile' })
   @ApiOkResponse({
@@ -105,5 +119,32 @@ export class ProfileController {
   @Delete('image')
   async removeImage(@CurrentUser() user: User): Promise<void> {
     await this.profileService.removeImage(user);
+  }
+
+  @ApiOperation({
+    summary: 'Permanently delete own account',
+    description:
+      'Requires the current password. Led groups pass to the longest-standing ' +
+      'member, or are deleted when no other member remains. Own diary entries, ' +
+      'photos and profile image are deleted. Clears the session cookie.',
+  })
+  @ApiNoContentResponse({ description: 'Account deleted successfully.' })
+  @ApiUnauthorizedResponse({ description: 'Password is incorrect.' })
+  @HttpCode(204)
+  @RateLimit(RATE_LIMITS.deleteAccount)
+  @Delete()
+  async deleteAccount(
+    @CurrentUser() user: User,
+    @Body() dto: DeleteAccountDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    await this.accountDeletionService.deleteAccount(user, dto.password);
+    response.clearCookie(
+      SESSION_COOKIE_NAME,
+      getSessionCookieOptions({
+        NODE_ENV: this.configService.getOrThrow('NODE_ENV'),
+        COOKIE_DOMAIN: this.configService.get('COOKIE_DOMAIN', { infer: true }),
+      }),
+    );
   }
 }

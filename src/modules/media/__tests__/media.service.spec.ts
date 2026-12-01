@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -276,6 +277,70 @@ describe('MediaService', () => {
         await mediaService.deleteObject('diary-entries/entry/photos/photo.jpg');
 
         expect(send).toHaveBeenCalledWith(expect.any(DeleteObjectCommand));
+      });
+    });
+    describe('deleteObjects', () => {
+      const createWithSend = (send: jest.Mock) =>
+        new MediaService({
+          bucket: 'maru-test-media',
+          client: { send },
+        } as never);
+
+      it('does not call S3 when there is nothing to delete', async () => {
+        const send = jest.fn();
+        mediaService = createWithSend(send);
+
+        await mediaService.deleteObjects(['', '']);
+
+        expect(send).not.toHaveBeenCalled();
+      });
+
+      it('deletes unique keys in batches of 1000', async () => {
+        const send = jest.fn().mockResolvedValue({});
+        mediaService = createWithSend(send);
+        const keys = Array.from({ length: 1500 }, (_, i) => `k/${i}`);
+
+        await mediaService.deleteObjects([...keys, 'k/0']);
+
+        expect(send).toHaveBeenCalledTimes(2);
+        const [first, second] = send.mock.calls.map(
+          ([command]: [DeleteObjectsCommand]) => command.input,
+        );
+        expect(first.Bucket).toBe('maru-test-media');
+        expect(first.Delete?.Objects).toHaveLength(1000);
+        expect(second.Delete?.Objects).toHaveLength(500);
+        expect(first.Delete?.Objects?.[0]).toEqual({ Key: 'k/0' });
+      });
+
+      it('logs instead of throwing when S3 fails', async () => {
+        const send = jest
+          .fn()
+          .mockRejectedValueOnce(new Error('network'))
+          .mockResolvedValueOnce({
+            Errors: [{ Key: 'k/1', Code: 'AccessDenied' }],
+          });
+        mediaService = createWithSend(send);
+        const logger = (
+          mediaService as unknown as {
+            logger: { error: jest.Mock; warn: jest.Mock };
+          }
+        ).logger;
+        const errorSpy = jest
+          .spyOn(logger, 'error')
+          .mockImplementation(() => undefined);
+        const warnSpy = jest
+          .spyOn(logger, 'warn')
+          .mockImplementation(() => undefined);
+
+        await expect(
+          mediaService.deleteObjects(['k/0']),
+        ).resolves.toBeUndefined();
+        await expect(
+          mediaService.deleteObjects(['k/1']),
+        ).resolves.toBeUndefined();
+
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('k/1'));
       });
     });
   });

@@ -523,13 +523,10 @@ describe('GroupService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('deletes the group when the last member (leader) leaves', async () => {
+  it('deletes the group and its stored files when the last member (leader) leaves', async () => {
     const tx = {
       groupMember: {
         findFirst: jest.fn().mockResolvedValue(null),
-      },
-      group: {
-        delete: jest.fn().mockResolvedValue(undefined),
       },
     };
 
@@ -553,17 +550,31 @@ describe('GroupService', () => {
         role: GroupMemberRole.LEADER,
       }),
     };
+    const mediaService = {
+      deleteObjects: jest.fn().mockResolvedValue(undefined),
+    };
+    const groupDeletionService = {
+      deleteGroupInTransaction: jest
+        .fn()
+        .mockResolvedValue(['groups/group-1/image.png']),
+    };
 
     const service = new GroupService(
       prismaMock as never,
       groupMembershipService as never,
+      mediaService as never,
+      groupDeletionService as never,
     );
 
     await service.leaveGroup('group-1', 'user-1');
 
-    expect(tx.group.delete).toHaveBeenCalledWith({
-      where: { id: 'group-1' },
-    });
+    expect(groupDeletionService.deleteGroupInTransaction).toHaveBeenCalledWith(
+      tx,
+      'group-1',
+    );
+    expect(mediaService.deleteObjects).toHaveBeenCalledWith([
+      'groups/group-1/image.png',
+    ]);
   });
 
   it('promotes the longest-standing member when the leader leaves with remaining members', async () => {
