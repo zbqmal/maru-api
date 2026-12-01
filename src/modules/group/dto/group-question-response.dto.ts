@@ -17,8 +17,12 @@ export class GroupQuestionResponseDto {
   @ApiProperty()
   isActive!: boolean;
 
-  @ApiProperty()
-  createdByUserId!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Null when the creator has deleted their account.',
+  })
+  createdByUserId!: string | null;
 
   @ApiProperty()
   createdAt!: string;

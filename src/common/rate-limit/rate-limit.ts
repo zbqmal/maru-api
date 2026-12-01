@@ -21,6 +21,7 @@ export const RATE_LIMITS = {
   resetPassword: { limit: 10, ttl: 15 * MINUTE_MS },
   createInvitation: { limit: 20, ttl: 60 * MINUTE_MS },
   invitationToken: { limit: 30, ttl: MINUTE_MS },
+  deleteAccount: { limit: 5, ttl: 15 * MINUTE_MS },
 } as const;
 
 export function createThrottlerOptions(

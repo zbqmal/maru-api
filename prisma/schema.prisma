@@ -115,11 +115,11 @@ model GroupQuestion {
   question        String   @db.VarChar(200)
   displayOrder    Int      @map("display_order")
   isActive        Boolean  @default(true) @map("is_active")
-  createdByUserId String   @map("created_by_user_id")
+  createdByUserId String?  @map("created_by_user_id")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   group           Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  createdByUser   User     @relation(fields: [createdByUserId], references: [id])
+  createdByUser   User?    @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
   answers         Answer[]
 
   @@unique([groupId, displayOrder])

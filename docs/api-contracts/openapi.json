@@ -1123,6 +1123,38 @@
         "tags": [
           "Profile"
         ]
+      },
+      "delete": {
+        "description": "Requires the current password. Led groups pass to the longest-standing member, or are deleted when no other member remains. Own diary entries, photos and profile image are deleted. Clears the session cookie.",
+        "operationId": "ProfileController_deleteAccount",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Account deleted successfully."
+          },
+          "401": {
+            "description": "Password is incorrect."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Permanently delete own account",
+        "tags": [
+          "Profile"
+        ]
       }
     },
     "/profile/name": {
@@ -2026,7 +2058,9 @@
             "type": "boolean"
           },
           "createdByUserId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "Null when the creator has deleted their account."
           },
           "createdAt": {
             "type": "string"
@@ -2516,6 +2550,19 @@
         "required": [
           "storageKey",
           "mimeType"
+        ]
+      },
+      "DeleteAccountDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "example": "Str0ngPassword!",
+            "description": "Current password, required to confirm account deletion."
+          }
+        },
+        "required": [
+          "password"
         ]
       },
       "DailyQuestionResponseDto": {

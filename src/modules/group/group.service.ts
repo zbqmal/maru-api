@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { GroupMemberRole, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { GroupDeletionService } from './group-deletion.service';
 import { GroupMembershipService } from './group-membership.service';
 import {
   ImageUploadMetadata,
@@ -50,6 +51,7 @@ export class GroupService {
     private readonly prismaService: PrismaService,
     private readonly groupMembershipService: GroupMembershipService,
     private readonly mediaService?: MediaService,
+    private readonly groupDeletionService?: GroupDeletionService,
   ) {}
 
   async createGroupWithLeader(
@@ -230,36 +232,56 @@ export class GroupService {
       return;
     }
 
-    // Leader is leaving — find the longest-standing remaining member.
-    await this.prismaService.$transaction(
-      async (tx: Prisma.TransactionClient) => {
-        const successor = await tx.groupMember.findFirst({
-          where: { groupId, userId: { not: userId } },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        });
-
-        if (successor === null) {
-          // Last member — delete the whole group (cascade removes membership).
-          await tx.group.delete({ where: { id: groupId } });
-          return;
-        }
-
-        // Demote current leader before promoting successor to avoid the unique
-        // partial index violation on (group_id) WHERE role = 'LEADER'.
-        await tx.groupMember.update({
-          where: { groupId_userId: { groupId, userId } },
-          data: { role: GroupMemberRole.MEMBER },
-        });
-
-        await tx.groupMember.update({
-          where: { id: successor.id },
-          data: { role: GroupMemberRole.LEADER },
-        });
-
-        await tx.groupMember.delete({
-          where: { groupId_userId: { groupId, userId } },
-        });
-      },
+    const storageKeys = await this.prismaService.$transaction(
+      (tx: Prisma.TransactionClient) =>
+        this.removeLeaderInTransaction(tx, groupId, userId),
     );
+
+    await this.mediaService?.deleteObjects(storageKeys);
+  }
+
+  /**
+   * Remove the leader `userId` from `groupId` inside a caller-owned
+   * transaction. Leadership passes to the longest-standing remaining member;
+   * if there is none, the whole group is deleted.
+   *
+   * Returns the S3 keys of a deleted group (empty otherwise), which the
+   * caller must delete after its transaction commits.
+   */
+  async removeLeaderInTransaction(
+    tx: Prisma.TransactionClient,
+    groupId: string,
+    userId: string,
+  ): Promise<string[]> {
+    const successor = await tx.groupMember.findFirst({
+      where: { groupId, userId: { not: userId } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+
+    if (successor === null) {
+      // Last member — delete the whole group (cascade removes membership).
+      if (this.groupDeletionService === undefined) {
+        throw new Error('GroupDeletionService is not available.');
+      }
+      return this.groupDeletionService.deleteGroupInTransaction(tx, groupId);
+    }
+
+    // Demote current leader before promoting successor to avoid the unique
+    // partial index violation on (group_id) WHERE role = 'LEADER'.
+    await tx.groupMember.update({
+      where: { groupId_userId: { groupId, userId } },
+      data: { role: GroupMemberRole.MEMBER },
+    });
+
+    await tx.groupMember.update({
+      where: { id: successor.id },
+      data: { role: GroupMemberRole.LEADER },
+    });
+
+    await tx.groupMember.delete({
+      where: { groupId_userId: { groupId, userId } },
+    });
+
+    return [];
   }
 }
