@@ -11,12 +11,15 @@ import {
 import {
   ApiBadRequestResponse,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiSecurity,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { AdminTokenGuard } from '../../common/guards/admin-token.guard';
 import { SessionAuthGuard } from '../auth/guards/session-auth.guard';
 import {
   addDays,
@@ -37,15 +40,15 @@ import {
 } from './dto/daily-question-response.dto';
 
 @ApiTags('Daily Question')
-@ApiCookieAuth('session')
-@ApiUnauthorizedResponse({ description: 'Authentication required.' })
-@UseGuards(SessionAuthGuard)
 @Controller('daily-question')
 export class DailyQuestionController {
   private readonly logger = new Logger(DailyQuestionController.name);
 
   constructor(private readonly dailyQuestionService: DailyQuestionService) {}
 
+  @ApiCookieAuth('session')
+  @ApiUnauthorizedResponse({ description: 'Authentication required.' })
+  @UseGuards(SessionAuthGuard)
   @ApiOperation({
     summary: "Get the global daily question for the caller's local date",
     description:
@@ -78,10 +81,16 @@ export class DailyQuestionController {
     return toDailyQuestionResponseDto(question);
   }
 
-  @ApiOperation({
-    summary: 'Trigger generation of a daily question (admin/dev use)',
+  @ApiSecurity('admin-token')
+  @ApiForbiddenResponse({
     description:
-      'Manually triggers generation of the question for `date` (defaults to today in UTC). Accepts current local dates up to the last day the scheduled job pre-generates. Idempotent – returns the existing question if already generated.',
+      'ADMIN_API_TOKEN is not configured, or the X-Admin-Token header is missing or wrong.',
+  })
+  @UseGuards(AdminTokenGuard)
+  @ApiOperation({
+    summary: 'Trigger generation of a daily question (operator only)',
+    description:
+      "Manually triggers generation of the question for `date` (defaults to today in UTC). Requires the `X-Admin-Token` header to match the server's `ADMIN_API_TOKEN`; the endpoint is disabled when that variable is unset. Accepts current local dates up to the last day the scheduled job pre-generates. Idempotent – returns the existing question if already generated.",
   })
   @ApiOkResponse({
     description: 'The daily question (newly generated or existing).',

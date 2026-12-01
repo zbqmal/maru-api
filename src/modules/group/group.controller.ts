@@ -54,6 +54,7 @@ import { GroupLeaderGuard } from './guards/group-leader.guard';
 import { GroupMemberGuard } from './guards/group-member.guard';
 import { GroupService } from './group.service';
 
+import { RATE_LIMITS, RateLimit } from '../../common/rate-limit/rate-limit';
 @ApiTags('Groups')
 @ApiCookieAuth('session')
 @ApiUnauthorizedResponse({ description: 'Authentication required.' })
@@ -352,6 +353,7 @@ export class GroupController {
   @ApiForbiddenResponse({ description: 'Group leader role required.' })
   @ApiNotFoundResponse({ description: 'Group not found.' })
   @UseGuards(GroupLeaderGuard)
+  @RateLimit(RATE_LIMITS.createInvitation)
   @Post(':groupId/invitations')
   async createInvitation(
     @CurrentUser() user: User,

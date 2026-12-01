@@ -204,22 +204,40 @@ describe('DailyQuestionController (e2e)', () => {
   // ──────────────────────────────────────────────
 
   describe('POST /daily-question/generate', () => {
-    it('returns 401 for unauthenticated requests', async () => {
-      const response = await request(
-        app.getHttpServer() as Parameters<typeof request>[0],
-      ).post('/daily-question/generate');
+    const ADMIN_TOKEN = process.env.ADMIN_API_TOKEN as string;
 
-      expect(response.status).toBe(401);
+    function generate() {
+      return request(app.getHttpServer() as Parameters<typeof request>[0]).post(
+        '/daily-question/generate',
+      );
+    }
+
+    it('returns 403 without an admin token', async () => {
+      const response = await generate();
+
+      expect(response.status).toBe(403);
+      expect(mockOpenAiService.chat).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 for a regular logged-in user without an admin token', async () => {
+      const { sessionCookie } = await registerAndLogin(
+        'dq-gen-user@example.com',
+      );
+
+      const response = await generate().set('Cookie', sessionCookie);
+
+      expect(response.status).toBe(403);
+      expect(mockOpenAiService.chat).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 for a wrong admin token', async () => {
+      const response = await generate().set('X-Admin-Token', 'wrong-token');
+
+      expect(response.status).toBe(403);
     });
 
     it('generates and returns the question on first call', async () => {
-      const { sessionCookie } = await registerAndLogin('dq-gen@example.com');
-
-      const response = await request(
-        app.getHttpServer() as Parameters<typeof request>[0],
-      )
-        .post('/daily-question/generate')
-        .set('Cookie', sessionCookie);
+      const response = await generate().set('X-Admin-Token', ADMIN_TOKEN);
 
       expect(response.status).toBe(200);
       expect(response.body).toMatchObject({
@@ -230,58 +248,33 @@ describe('DailyQuestionController (e2e)', () => {
     });
 
     it('generates the question for a future pre-generation date when date is given', async () => {
-      const { sessionCookie } = await registerAndLogin(
-        'dq-gen-date@example.com',
-      );
       const dayAfterTomorrow = new Date(Date.now() + 2 * DAY_MS)
         .toISOString()
         .split('T')[0];
 
-      const response = await request(
-        app.getHttpServer() as Parameters<typeof request>[0],
-      )
-        .post('/daily-question/generate')
+      const response = await generate()
         .query({ date: dayAfterTomorrow })
-        .set('Cookie', sessionCookie);
+        .set('X-Admin-Token', ADMIN_TOKEN);
 
       expect(response.status).toBe(200);
       expect(response.body).toMatchObject({ questionDate: dayAfterTomorrow });
     });
 
     it('returns 400 when date is beyond the pre-generation window', async () => {
-      const { sessionCookie } = await registerAndLogin(
-        'dq-gen-far@example.com',
-      );
       const farFuture = new Date(Date.now() + 5 * DAY_MS)
         .toISOString()
         .split('T')[0];
 
-      const response = await request(
-        app.getHttpServer() as Parameters<typeof request>[0],
-      )
-        .post('/daily-question/generate')
+      const response = await generate()
         .query({ date: farFuture })
-        .set('Cookie', sessionCookie);
+        .set('X-Admin-Token', ADMIN_TOKEN);
 
       expect(response.status).toBe(400);
     });
 
     it('is idempotent — second call returns the same question without calling OpenAI again', async () => {
-      const { sessionCookie } = await registerAndLogin(
-        'dq-gen-idem@example.com',
-      );
-
-      const first = await request(
-        app.getHttpServer() as Parameters<typeof request>[0],
-      )
-        .post('/daily-question/generate')
-        .set('Cookie', sessionCookie);
-
-      const second = await request(
-        app.getHttpServer() as Parameters<typeof request>[0],
-      )
-        .post('/daily-question/generate')
-        .set('Cookie', sessionCookie);
+      const first = await generate().set('X-Admin-Token', ADMIN_TOKEN);
+      const second = await generate().set('X-Admin-Token', ADMIN_TOKEN);
 
       expect(first.status).toBe(200);
       expect(second.status).toBe(200);

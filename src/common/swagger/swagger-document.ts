@@ -16,6 +16,10 @@ export function createSwaggerDocument(app: INestApplication): OpenAPIObject {
     .setDescription('MARU backend API documentation')
     .setVersion('1.0.0')
     .addCookieAuth('maru_session', { type: 'apiKey', in: 'cookie' }, 'session')
+    .addApiKey(
+      { type: 'apiKey', in: 'header', name: 'X-Admin-Token' },
+      'admin-token',
+    )
     .build();
 
   return SwaggerModule.createDocument(

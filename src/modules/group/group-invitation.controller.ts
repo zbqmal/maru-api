@@ -28,6 +28,7 @@ import {
   toInvitationValidationResponseDto,
 } from './dto/invitation-validation-response.dto';
 import { GroupInvitationService } from './group-invitation.service';
+import { RATE_LIMITS, RateLimit } from '../../common/rate-limit/rate-limit';
 
 @ApiTags('Group Invitations')
 @Controller('group-invitations')
@@ -44,6 +45,7 @@ export class GroupInvitationController {
   @ApiNotFoundResponse({ description: 'Invitation not found.' })
   @ApiConflictResponse({ description: 'Invitation has already been used.' })
   @ApiGoneResponse({ description: 'Invitation has expired.' })
+  @RateLimit(RATE_LIMITS.invitationToken)
   @Get('validate')
   async validateInvitation(
     @Query() dto: InvitationTokenDto,
@@ -72,6 +74,7 @@ export class GroupInvitationController {
   @ApiGoneResponse({ description: 'Invitation has expired.' })
   @UseGuards(SessionAuthGuard)
   @HttpCode(200)
+  @RateLimit(RATE_LIMITS.invitationToken)
   @Post('accept')
   async acceptInvitation(
     @CurrentUser() user: User,

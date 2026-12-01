@@ -1,3 +1,4 @@
+import { RateLimitModule } from '../../common/rate-limit/rate-limit.module';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { SessionAuthGuard } from '../auth/guards/session-auth.guard';
@@ -16,7 +17,14 @@ import { GroupMembershipService } from './group-membership.service';
 import { GroupService } from './group.service';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, UserModule, EmailModule, MediaModule],
+  imports: [
+    DatabaseModule,
+    AuthModule,
+    UserModule,
+    EmailModule,
+    MediaModule,
+    RateLimitModule,
+  ],
   controllers: [GroupController, GroupInvitationController],
   providers: [
     GroupService,

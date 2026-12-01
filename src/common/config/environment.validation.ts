@@ -162,6 +162,14 @@ export function validateEnvironment(
     AWS_S3_BUCKET: readRequiredString(config, 'AWS_S3_BUCKET'),
     AWS_ACCESS_KEY_ID: readRequiredString(config, 'AWS_ACCESS_KEY_ID'),
     AWS_SECRET_ACCESS_KEY: readRequiredString(config, 'AWS_SECRET_ACCESS_KEY'),
+    ADMIN_API_TOKEN: readAdminApiToken(config, 'ADMIN_API_TOKEN'),
+    COOKIE_DOMAIN: readOptionalString(config, 'COOKIE_DOMAIN'),
+    TRUST_PROXY: readTrustProxy(config, 'TRUST_PROXY'),
+    RATE_LIMIT_ENABLED: readBoolean(
+      config,
+      'RATE_LIMIT_ENABLED',
+      nodeEnvironment !== 'test',
+    ),
   };
 }
 
@@ -186,4 +194,68 @@ function readFrontendUrl(
   }
 
   return value;
+}
+
+const MIN_ADMIN_API_TOKEN_LENGTH = 32;
+
+function readAdminApiToken(
+  config: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = readOptionalString(config, key);
+
+  if (value !== undefined && value.length < MIN_ADMIN_API_TOKEN_LENGTH) {
+    throw new Error(
+      `${key} must be at least ${MIN_ADMIN_API_TOKEN_LENGTH} characters long.`,
+    );
+  }
+
+  return value;
+}
+
+function readBoolean(
+  config: Record<string, unknown>,
+  key: string,
+  defaultValue: boolean,
+): boolean {
+  const value = readOptionalString(config, key)?.toLowerCase();
+
+  if (value === undefined) {
+    return defaultValue;
+  }
+
+  if (value === 'true') {
+    return true;
+  }
+
+  if (value === 'false') {
+    return false;
+  }
+
+  throw new Error(`${key} must be "true" or "false". Received "${value}".`);
+}
+
+function readTrustProxy(
+  config: Record<string, unknown>,
+  key: string,
+): boolean | number {
+  const value = readOptionalString(config, key)?.toLowerCase();
+
+  if (value === undefined || value === 'false') {
+    return false;
+  }
+
+  if (value === 'true') {
+    return true;
+  }
+
+  const hops = Number(value);
+
+  if (!Number.isInteger(hops) || hops < 0) {
+    throw new Error(
+      `${key} must be "true", "false", or a non-negative integer hop count. Received "${value}".`,
+    );
+  }
+
+  return hops;
 }

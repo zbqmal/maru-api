@@ -15,4 +15,11 @@ export interface EnvironmentVariables {
   AWS_S3_BUCKET: string;
   AWS_ACCESS_KEY_ID: string;
   AWS_SECRET_ACCESS_KEY: string;
+  /** Shared secret for operator-only endpoints. Unset disables them. */
+  ADMIN_API_TOKEN: string | undefined;
+  /** Optional Domain attribute for the session cookie (e.g. ".example.com"). */
+  COOKIE_DOMAIN: string | undefined;
+  /** Express "trust proxy" setting: false, true, or a hop count. */
+  TRUST_PROXY: boolean | number;
+  RATE_LIMIT_ENABLED: boolean;
 }
