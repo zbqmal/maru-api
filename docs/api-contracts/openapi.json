@@ -1387,6 +1387,73 @@
         ]
       }
     },
+    "/groups/{groupId}/diary/activity": {
+      "get": {
+        "description": "Returns the dates when the current user recorded and when every current group member recorded during the requested calendar month. Diary dates are local calendar dates stored by the group. When `today` (the user's current local date) is provided, the response also includes the current monthly streak.",
+        "operationId": "DiaryController_getMonthlyActivity",
+        "parameters": [
+          {
+            "name": "groupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "The calendar month to retrieve in YYYY-MM format.",
+            "schema": {
+              "example": "2026-08",
+              "type": "string"
+            }
+          },
+          {
+            "name": "today",
+            "required": false,
+            "in": "query",
+            "description": "The user's current local date (YYYY-MM-DD). When provided and it falls inside `month`, the response includes the current monthly streak.",
+            "schema": {
+              "format": "date",
+              "example": "2026-08-26",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Monthly diary activity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlyActivityResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "month must be a valid month in YYYY-MM format, and today (when provided) must be a current local date."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Group membership required."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Get a group's monthly diary activity",
+        "tags": [
+          "Diary"
+        ]
+      }
+    },
     "/groups/{groupId}/diary/answers": {
       "post": {
         "description": "Creates the caller's answer for a custom question on the given date. If the user has no diary entry for that date yet, one is created automatically.",
@@ -2716,6 +2783,44 @@
         "required": [
           "date",
           "members"
+        ]
+      },
+      "MonthlyActivityResponseDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-08",
+            "format": "month"
+          },
+          "recordedDates": {
+            "description": "Dates on which the current user recorded a diary entry.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          "allMembersRecordedDates": {
+            "description": "Dates on which every current group member recorded.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          "currentStreak": {
+            "type": "number",
+            "nullable": true,
+            "example": 3,
+            "description": "Consecutive days the current user recorded, ending today (or yesterday when today is not recorded yet) and never crossing into the previous month. Null unless `today` was provided and falls inside `month`."
+          }
+        },
+        "required": [
+          "month",
+          "recordedDates",
+          "allMembersRecordedDates",
+          "currentStreak"
         ]
       },
       "CreateAnswerDto": {
